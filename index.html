@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mochi's Eco City</title>
+<style>
+body{margin:0;background:#fffaf0;font-family:"Microsoft JhengHei UI","Segoe UI","Yu Gothic UI",system-ui,sans-serif;color:#2d3e50;
+  display:flex;gap:16px;padding:16px;align-items:flex-start;flex-wrap:wrap}
+body.dark{background:#161b26;color:#e8eef5}
+canvas{border-radius:16px;box-shadow:0 6px 18px rgba(0,0,0,.12);background:#fff;display:block}
+#panel{width:260px;background:#fff;border-radius:16px;padding:14px;box-shadow:0 4px 14px rgba(0,0,0,.06)}
+body.dark #panel{background:#222a3a}
+h2{margin:0 0 8px;font-size:20px}
+.language-picker{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 14px;font-size:14px}
+.language-picker select{font:inherit;color:inherit;background:transparent;border:1px solid #839bae;border-radius:8px;padding:4px 7px}
+body.dark .language-picker option{background:#222a3a;color:#e8eef5}
+.bar{height:12px;background:#eee;border-radius:8px;overflow:hidden;margin:4px 0 10px}
+body.dark .bar{background:#33405a}
+.bar>div{height:100%;background:#8ee3c4;width:0;transition:width .4s}
+.task{font-size:14px;margin:6px 0;display:flex;align-items:center}
+.done{color:#2e9e72;text-decoration:line-through}
+.dot{width:12px;height:12px;border-radius:50%;border:2px solid #8ee3c4;margin-right:8px;flex:none}
+.done .dot{background:#8ee3c4}
+button{border:0;border-radius:999px;padding:8px 14px;background:#8ee3c4;color:#2d3e50;font-size:14px;cursor:pointer;margin:4px 4px 0 0}
+#msg{min-height:20px;font-size:14px;color:#5b7083;margin-top:8px}
+.hint{font-size:12px;color:#5b7083;line-height:1.6}
+</style></head>
+<body>
+<canvas id="c"></canvas>
+<div id="panel">
+  <h2 data-g="title"></h2>
+  <div class="language-picker">
+    <label for="game-language" data-g="language">語言</label>
+    <select id="game-language">
+      <option value="en" lang="en">English</option>
+      <option value="zh" lang="zh-Hant">繁體中文</option>
+      <option value="ja" lang="ja">日本語</option>
+    </select>
+  </div>
+  <div data-g="clean"></div><div class="bar"><div id="b-clean"></div></div>
+  <div data-g="green"></div><div class="bar"><div id="b-green"></div></div>
+  <div data-g="river"></div><div class="bar"><div id="b-river"></div></div>
+  <div><span data-g="energy"></span>：<b id="energy">0</b>　<span data-g="carry"></span>：<b id="carry"></b></div>
+  <h3 data-g="task_label"></h3><div id="tasks"></div>
+  <div id="msg"></div>
+  <button id="start"></button>
+  <button id="sound"></button>
+  <button id="reset"></button>
+  <p class="hint" id="hint"></p>
+</div>
+<script>
+const W = 20, H = 14, T = 32, RIVER = 6;
+const GT = {
+  zh: { title: "Mochi's Eco City", clean: '城市清潔度', green: '綠化率', river: '河流清澈度',
+        language: '語言',
+        energy: '綠色能量', carry: '攜帶', none: '無', task_label: '任務',
+        start: '開始遊戲', sound_on: '音效：開', sound_off: '音效：關', reset: '重新開始',
+        hint: '方向鍵／WASD 移動<br>空白鍵：撿垃圾、投入回收桶、種樹<br>Esc：暫停',
+        idle: '按「開始遊戲」開始清理城市', paused: '已暫停', resume: '按 Esc 繼續',
+        press: '按下「開始遊戲」', pause: '暫停', go: 'Mochi 出發了！', newcity: '新的城市誕生了！',
+        pick: '撿到垃圾了！送到對應的回收桶吧', correct: '分類正確！+5 綠色能量',
+        wrong: '分類錯了，但仍獲得 +1 能量', needbin: '靠近回收桶再投放喔！',
+        planted: '種下一棵樹', noenergy: '能量不足，先分類回收賺能量吧', noplant: '這裡不能種樹',
+        done: '任務完成：{t}（+20 能量）',
+        kinds: { paper: '紙類', plastic: '塑膠', metal: '金屬', general: '一般' },
+        tasks: ['清理 10 件垃圾', '正確分類 8 件回收物', '種植 4 棵樹'] },
+  en: { title: "Mochi's Eco City", clean: 'City cleanliness', green: 'Greenery', river: 'River clarity',
+        language: 'Language',
+        energy: 'Green energy', carry: 'Carrying', none: 'None', task_label: 'Tasks',
+        start: 'Start', sound_on: 'Sound: on', sound_off: 'Sound: off', reset: 'Restart',
+        hint: 'Arrow keys / WASD to move<br>Space: pick up trash, drop in bin, plant a tree<br>Esc: pause',
+        idle: 'Press Start to clean up the city', paused: 'Paused', resume: 'Press Esc to resume',
+        press: 'Press Start', pause: 'Paused', go: 'Mochi is off!', newcity: 'A new city is born!',
+        pick: 'Trash picked up! Take it to the matching bin.', correct: 'Correct sorting! +5 green energy',
+        wrong: 'Wrong bin, but you still get +1 energy', needbin: 'Get closer to a bin to drop it off!',
+        planted: 'Planted a tree', noenergy: 'Not enough energy. Recycle to earn some first.',
+        noplant: "Can't plant here",
+        done: 'Task complete: {t} (+20 energy)',
+        kinds: { paper: 'Paper', plastic: 'Plastic', metal: 'Metal', general: 'General' },
+        tasks: ['Clean up 10 pieces of trash', 'Correctly sort 8 recyclables', 'Plant 4 trees'] },
+  ja: { title: "Mochi's Eco City", clean: '街の清潔度', green: '緑化率', river: '川の透明度',
+        language: '言語',
+        energy: 'グリーンエネルギー', carry: '所持品', none: 'なし', task_label: 'タスク',
+        start: 'スタート', sound_on: 'サウンド：オン', sound_off: 'サウンド：オフ', reset: 'やり直す',
+        hint: '矢印キー／WASD で移動<br>スペース：ごみを拾う、ごみ箱に入れる、木を植える<br>Esc：一時停止',
+        idle: '「スタート」を押して街をきれいにしよう', paused: '一時停止中', resume: 'Esc で再開',
+        press: '「スタート」を押してください', pause: '一時停止', go: 'Mochi 出発！', newcity: '新しい街が生まれました！',
+        pick: 'ごみを拾いました！対応するごみ箱に運びましょう。', correct: '正しく分別！+5 グリーンエネルギー',
+        wrong: '違うごみ箱ですが +1 エネルギーを獲得', needbin: 'ごみ箱の近くで投入してください！',
+        planted: '木を植えました', noenergy: 'エネルギーが足りません。先にリサイクルしましょう。',
+        noplant: 'ここには植えられません',
+        done: 'タスク完了：{t}（+20 エネルギー）',
+        kinds: { paper: '紙', plastic: 'プラスチック', metal: '金属', general: '一般ごみ' },
+        tasks: ['ごみを10個片付ける', 'リサイクル品を8個正しく分別', '木を4本植える'] }
+};
+let LANG = 'zh';
+const tg = (k, vars) => {
+  let s = (GT[LANG] && GT[LANG][k] !== undefined) ? GT[LANG][k] : GT.zh[k];
+  if (vars) for (const v in vars) s = s.replace('{' + v + '}', vars[v]);
+  return s;
+};
+const KIND_KEYS = ['paper', 'plastic', 'metal', 'general'];
+const KIND_COLOR = { paper: '#3b8eea', plastic: '#f5c542', metal: '#8a97a6', general: '#7a5a3c' };
+const BINS = [
+  { x: 2, y: 2, k: 'paper' }, { x: 6, y: 2, k: 'plastic' },
+  { x: 10, y: 2, k: 'metal' }, { x: 14, y: 2, k: 'general' }
+];
+const TASK_FN = [s => s.cleaned >= 10, s => s.recycled >= 8, s => s.planted >= 4];
+const SAVE_KEY = 'mochi-eco-city-v1';
+const LANGUAGE_KEY = 'mochi-eco-city-language';
+const $ = id => document.getElementById(id);
+const C = $('c'), g = C.getContext('2d');
+C.width = W * T; C.height = H * T;
+
+let s = null, started = false, paused = false, sound = true;
+let msg = '', msgUntil = 0, keys = {}, last = performance.now();
+const rnd = n => Math.floor(Math.random() * n);
+const mix = (a, b, t) => {
+  const p = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+  const A = p(a), B = p(b);
+  return 'rgb(' + A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',') + ')';
+};
+
+function fresh() {
+  const taken = new Set(BINS.map(b => b.x + ',' + b.y));
+  const trash = [];
+  const place = (riverOnly, count) => {
+    let n = 0, guard = 0;
+    while (n < count && guard++ < 5000) {
+      const x = rnd(W), y = riverOnly ? RIVER : rnd(H);
+      if (!riverOnly && y === RIVER) continue;
+      const pos = x + ',' + y;
+      if (taken.has(pos)) continue;
+      taken.add(pos);
+      trash.push({ x, y, kind: KIND_KEYS[rnd(4)] });
+      n++;
+    }
+  };
+  place(true, 6);
+  place(false, 24);
+  return {
+    x: 5.5, y: 9.5, carry: null, trash, trees: [],
+    energy: 10, cleaned: 0, recycled: 0, planted: 0,
+    done: [false, false, false], riverInit: 6, landInit: 24
+  };
+}
+
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) {} }
+function load() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    return v && v.trash ? v : null;
+  } catch (e) { return null; }
+}
+
+const riverLeft = () => s.trash.filter(t => t.y === RIVER).length;
+const clean = () => 1 - s.trash.length / (s.riverInit + s.landInit);
+const riverClean = () => 1 - riverLeft() / s.riverInit;
+const green = () => Math.min(1, s.trees.length / 20);
+
+function flash(text) { msg = text; msgUntil = Date.now() + 2500; }
+let audio = null;
+function beep(freq) {
+  if (!sound) return;
+  try {
+    audio = audio || new AudioContext();
+    const o = audio.createOscillator(), gn = audio.createGain();
+    o.frequency.value = freq; gn.gain.value = 0.05;
+    o.connect(gn).connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + 0.12);
+  } catch (e) {}
+}
+
+function act() {
+  const near = (ox, oy, r = 1.2) => Math.hypot(s.x - (ox + 0.5), s.y - (oy + 0.5)) <= r;
+  if (s.carry) {
+    const bin = BINS.find(b => near(b.x, b.y, 1.6));
+    if (!bin) { flash(tg('needbin')); return; }
+    if (bin.k === s.carry) {
+      s.recycled++; s.energy += 5; flash(tg('correct')); beep(880);
+    } else {
+      s.energy += 1; flash(tg('wrong')); beep(220);
+    }
+    s.carry = null;
+    return;
+  }
+  const tr = s.trash.find(t => near(t.x, t.y));
+  if (tr) {
+    s.trash.splice(s.trash.indexOf(tr), 1);
+    s.carry = tr.kind; s.cleaned++;
+    flash(tg('pick')); beep(660);
+    return;
+  }
+  const tx = Math.floor(s.x), ty = Math.floor(s.y);
+  const key = tx + ',' + ty;
+  const blocked = ty === RIVER || BINS.some(b => b.x === tx && b.y === ty)
+    || s.trees.includes(key) || s.trash.some(t => t.x === tx && t.y === ty);
+  if (!blocked && s.energy >= 5) {
+    s.energy -= 5; s.trees.push(key); s.planted++;
+    flash(tg('planted')); beep(520);
+    return;
+  }
+  flash(s.energy < 5 ? tg('noenergy') : tg('noplant'));
+}
+
+addEventListener('keydown', e => {
+  if (e.target === $('game-language')) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  keys[k] = true;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
+  if (e.key === 'Escape' && started) paused = !paused;
+  if (e.key === ' ' && started && !paused) act();
+});
+addEventListener('keyup', e => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  keys[k] = false;
+});
+const held = (...names) => names.some(n => keys[n]);
+
+function update(dt) {
+  if (!started || paused) return;
+  const dx = (held('ArrowRight', 'd') ? 1 : 0) - (held('ArrowLeft', 'a') ? 1 : 0);
+  const dy = (held('ArrowDown', 's') ? 1 : 0) - (held('ArrowUp', 'w') ? 1 : 0);
+  const f = dx && dy ? 0.707 : 1;
+  const sp = 5 * dt * f;
+  s.x = Math.min(W - 0.5, Math.max(0.5, s.x + dx * sp));
+  s.y = Math.min(H - 0.5, Math.max(0.5, s.y + dy * sp));
+  TASK_FN.forEach((fn, i) => {
+    if (!s.done[i] && fn(s)) {
+      s.done[i] = true; s.energy += 20;
+      flash(tg('done', { t: GT[LANG].tasks[i] })); beep(990);
+    }
+  });
+}
+
+function drawTree(x, y) {
+  const cx = x * T + T / 2, cy = y * T + T / 2;
+  g.fillStyle = '#8a5a3b'; g.fillRect(cx - 2, cy, 4, 10);
+  g.fillStyle = '#4caf70';
+  g.beginPath(); g.arc(cx, cy - 2, 11, 0, Math.PI * 2); g.fill();
+}
+
+function drawMochi(mood) {
+  const cx = s.x * T, cy = s.y * T;
+  const moving = started && !paused &&
+    held('ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's');
+  const step = moving ? Math.sin(performance.now() / 110) : 0;
+  // 腿與腳
+  g.strokeStyle = '#8ee3c4'; g.lineWidth = 5; g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(cx - 5, cy + 11); g.lineTo(cx - 5 + step * 3, cy + 19);
+  g.moveTo(cx + 5, cy + 11); g.lineTo(cx + 5 - step * 3, cy + 19);
+  g.stroke();
+  g.fillStyle = '#fff'; g.lineWidth = 2;
+  g.beginPath(); g.arc(cx - 5 + step * 3, cy + 20, 3.5, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.beginPath(); g.arc(cx + 5 - step * 3, cy + 20, 3.5, 0, Math.PI * 2); g.fill(); g.stroke();
+  // 手臂（開心時右手會揮動）
+  const wave = mood === 'happy' ? Math.sin(performance.now() / 300) * 3 : 0;
+  g.strokeStyle = '#8ee3c4'; g.lineWidth = 5;
+  g.beginPath();
+  g.moveTo(cx - 10, cy + 3); g.lineTo(cx - 17, cy + 9);
+  g.moveTo(cx + 10, cy + 3); g.lineTo(cx + 17, cy - 3 + wave);
+  g.stroke();
+  g.fillStyle = '#fff'; g.lineWidth = 2;
+  g.beginPath(); g.arc(cx - 17, cy + 9, 3, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.beginPath(); g.arc(cx + 17, cy - 3 + wave, 3, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.strokeStyle = '#8ee3c4'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(cx, cy - 12); g.lineTo(cx, cy - 20); g.stroke();
+  g.fillStyle = '#ff8fab';
+  g.beginPath(); g.arc(cx, cy - 21, 3, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#fff'; g.strokeStyle = '#8ee3c4'; g.lineWidth = 3;
+  g.beginPath(); g.arc(cx, cy, 12, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.fillStyle = '#2d3e50';
+  if (mood === 'tired') {
+    g.fillRect(cx - 7, cy - 3, 5, 2); g.fillRect(cx + 2, cy - 3, 5, 2);
+  } else {
+    g.beginPath(); g.arc(cx - 4, cy - 2, 2, 0, Math.PI * 2); g.arc(cx + 4, cy - 2, 2, 0, Math.PI * 2); g.fill();
+  }
+  g.strokeStyle = '#2d3e50'; g.lineWidth = 2;
+  g.beginPath();
+  if (mood === 'happy') g.arc(cx, cy + 1, 5, 0, Math.PI);
+  else if (mood === 'tired') g.arc(cx, cy + 6, 3, Math.PI, 0);
+  else g.arc(cx, cy + 2, 3, 0, Math.PI);
+  g.stroke();
+  if (s.carry) { g.fillStyle = KIND_COLOR[s.carry]; g.fillRect(cx + 8, cy - 18, 8, 8); }
+}
+
+function draw() {
+  const cl = clean(), rc = riverClean();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    g.fillStyle = y === RIVER ? mix('#8b6a4a', '#5bc0eb', rc) : mix('#b9a48a', '#a8e6a0', cl);
+    g.fillRect(x * T, y * T, T, T);
+  }
+  for (const p of s.trees) { const [x, y] = p.split(',').map(Number); drawTree(x, y); }
+  BINS.forEach(b => {
+    g.fillStyle = KIND_COLOR[b.k];
+    g.fillRect(b.x * T + 4, b.y * T + 4, T - 8, T - 8);
+    g.fillStyle = '#fff'; g.font = '11px sans-serif'; g.textAlign = 'center';
+    g.fillText(GT[LANG].kinds[b.k], b.x * T + T / 2, b.y * T + T / 2 + 4);
+  });
+  s.trash.forEach(t => {
+    g.fillStyle = KIND_COLOR[t.kind];
+    g.beginPath(); g.arc(t.x * T + T / 2, t.y * T + T / 2, 7, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
+  });
+  const mood = cl >= 0.7 ? 'happy' : cl < 0.35 ? 'tired' : 'normal';
+  drawMochi(mood);
+  if (!started || paused) {
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, C.width, C.height);
+    g.fillStyle = '#fff'; g.font = 'bold 28px sans-serif'; g.textAlign = 'center';
+    g.fillText(paused ? tg('pause') : tg('title'), C.width / 2, C.height / 2);
+    g.font = '16px sans-serif';
+    g.fillText(paused ? tg('resume') : tg('press'), C.width / 2, C.height / 2 + 28);
+  }
+}
+
+function applyLabels() {
+  document.querySelectorAll('[data-g]').forEach(el => {
+    el.textContent = tg(el.dataset.g);
+  });
+  $('hint').innerHTML = tg('hint');
+  $('reset').textContent = tg('reset');
+  $('carry').textContent = s && s.carry ? GT[LANG].kinds[s.carry] : tg('none');
+  updateSoundBtn();
+  updateStartBtn();
+}
+function updateSoundBtn() { $('sound').textContent = tg(sound ? 'sound_on' : 'sound_off'); }
+function updateStartBtn() { $('start').textContent = tg('start'); }
+
+let hudTimer = 0;
+function updateHud() {
+  $('b-clean').style.width = (clean() * 100).toFixed(0) + '%';
+  $('b-green').style.width = (green() * 100).toFixed(0) + '%';
+  $('b-river').style.width = (riverClean() * 100).toFixed(0) + '%';
+  $('energy').textContent = s.energy;
+  $('carry').textContent = s.carry ? GT[LANG].kinds[s.carry] : tg('none');
+  $('tasks').innerHTML = GT[LANG].tasks.map((t, i) =>
+    `<div class="task ${s.done[i] ? 'done' : ''}"><span class="dot"></span>${t}</div>`).join('');
+  $('msg').textContent = Date.now() < msgUntil ? msg
+    : (!started ? tg('idle') : paused ? tg('paused') : '');
+}
+
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  draw();
+  hudTimer += dt;
+  if (hudTimer > 0.25) { updateHud(); hudTimer = 0; }
+  requestAnimationFrame(loop);
+}
+
+$('start').onclick = () => { started = true; paused = false; flash(tg('go')); };
+$('reset').onclick = () => { s = fresh(); started = true; paused = false; save(); flash(tg('newcity')); };
+$('sound').onclick = () => { sound = !sound; updateSoundBtn(); };
+
+function setGameLanguage(language) {
+  LANG = Object.hasOwn(GT, language) ? language : 'zh';
+  document.documentElement.lang = LANG === 'zh' ? 'zh-Hant' : LANG;
+  $('game-language').value = LANG;
+  msgUntil = 0;
+  applyLabels();
+  updateHud();
+}
+window.applyConfig = (cfg = {}) => {
+  document.body.classList.toggle('dark', !!cfg.dark);
+  setGameLanguage(cfg.lang ?? LANG);
+};
+
+$('game-language').onchange = event => {
+  setGameLanguage(event.target.value);
+  try { localStorage.setItem(LANGUAGE_KEY, LANG); } catch (e) {}
+  $('game-language').blur();
+};
+
+s = load() || fresh();
+if (!s.done) s.done = [false, false, false];
+let preferredLanguage;
+try { preferredLanguage = localStorage.getItem(LANGUAGE_KEY); } catch (e) {}
+setGameLanguage(preferredLanguage);
+setInterval(save, 2000);
+addEventListener('beforeunload', save);
+requestAnimationFrame(loop);
+</script>
+</body></html>
